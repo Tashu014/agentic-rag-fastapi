@@ -165,6 +165,173 @@ This guarantees consistent in-memory state while still allowing safe concurrent 
 
 ---
 
+## Azure Deployment 
+
+**Deployed on Azure Container Instances (ACI)** - serverless containers with zero quota issues on Free Trial subscriptions.
+
+### Deployment Details
+
+**Why ACI over App Service/Functions:**
+Free Trial Limitations:
+App Service Plans → Blocked (no paid SKUs allowed)
+​Functions Consumption → Dynamic VM quota = 0
+​Container Apps → Max 1 global environment quota
+​Container Instances → No VM quotas, direct Docker deployment
+
+
+**Production Deployment Pipeline:**
+1. Built multi-stage Dockerfile with explicit Linux platform:
+docker build --platform linux/amd64 -t agenticaiacr2026.azurecr.io/agentic-ai-chatbot:v3 .
+
+2. Pushed to private Azure Container Registry (ACR):
+agenticaiacr2026.azurecr.io/agentic-ai-chatbot:v3 (Linux/amd64)
+
+3. Deployed via Azure Portal → Container Instances:
+- Image: agenticaiacr2026.azurecr.io/agentic-ai-chatbot:v3
+- CPU: 1.0 core | Memory: 1.5GiB
+- Networking: Public IP + Port 8000 (uvicorn)
+- Restart Policy: Always (web server HA)
+- DNS Label: east-ai-bot (custom FQDN)
+
+4. Live Endpoint:
+http://east-ai-bot.eastus2.azurecontainer.io:8000/healthz 
+
+```json
+{
+    "apiVersion": "2021-03-01",
+    "id": "/subscriptions/c72b3b23-ef90-4fc3-8f11-06a1fb287f5e/resourceGroups/rg-eus2/providers/Microsoft.ContainerInstance/containerGroups/agentic-rag",
+    "name": "agentic-rag",
+    "type": "microsoft.containerinstance/containergroups",
+    "location": "eastus2",
+    "tags": {},
+    "properties": {
+        "sku": "Standard",
+        "isCreatedFromStandbyPool": false,
+        "provisioningState": "Succeeded",
+        "provisioningTimeoutInSeconds": 1800,
+        "isCustomProvisioningTimeout": false,
+        "containers": [
+            {
+                "name": "agentic-rag",
+                "properties": {
+                    "image": "agenticaiacr2026.azurecr.io/agentic-ai-chatbot:v3",
+                    "ports": [
+                        {
+                            "protocol": "TCP",
+                            "port": 8000
+                        }
+                    ],
+                    "environmentVariables": [],
+                    "configMap": {
+                        "keyValuePairs": {}
+                    },
+                    "instanceView": {
+                        "restartCount": 0,
+                        "currentState": {
+                            "state": "Running",
+                            "startTime": "2026-01-12T13:54:47.93Z",
+                            "detailStatus": ""
+                        },
+                        "events": [
+                            {
+                                "count": 2,
+                                "firstTimestamp": "2026-01-12T13:49:07Z",
+                                "lastTimestamp": "2026-01-12T13:54:38Z",
+                                "name": "Pulling",
+                                "message": "pulling image \"agenticaiacr2026.azurecr.io/agentic-ai-chatbot@sha256:06d57e443f6207ab87f76f58181b19bbb9fb4ca2c3acb04d408e11912c82e753\"",
+                                "type": "Normal"
+                            },
+                            {
+                                "count": 2,
+                                "firstTimestamp": "2026-01-12T13:54:33Z",
+                                "lastTimestamp": "2026-01-12T13:54:38Z",
+                                "name": "Pulled",
+                                "message": "Successfully pulled image \"agenticaiacr2026.azurecr.io/agentic-ai-chatbot@sha256:06d57e443f6207ab87f76f58181b19bbb9fb4ca2c3acb04d408e11912c82e753\"",
+                                "type": "Normal"
+                            },
+                            {
+                                "count": 1,
+                                "firstTimestamp": "2026-01-12T13:54:47Z",
+                                "lastTimestamp": "2026-01-12T13:54:47Z",
+                                "name": "Started",
+                                "message": "Started container",
+                                "type": "Normal"
+                            }
+                        ]
+                    },
+                    "resources": {
+                        "requests": {
+                            "memoryInGB": 1.5,
+                            "cpu": 1
+                        }
+                    }
+                }
+            }
+        ],
+        "initContainers": [],
+        "imageRegistryCredentials": [
+            {
+                "server": "agenticaiacr2026.azurecr.io",
+                "username": "agenticaiacr2026",
+                "isDelegatedIdentity": false
+            }
+        ],
+        "restartPolicy": "Always",
+        "ipAddress": {
+            "ports": [
+                {
+                    "protocol": "TCP",
+                    "port": 8000
+                }
+            ],
+            "ip": "4.153.76.200",
+            "type": "Public",
+            "dnsNameLabel": "east-ai-bot",
+            "fqdn": "east-ai-bot.eastus2.azurecontainer.io"
+        },
+        "osType": "Linux",
+        "instanceView": {
+            "events": [],
+            "state": "Running"
+        },
+        "diagnostics": {
+            "logAnalytics": {
+                "workspaceId": "76e42314-ec52-4017-a69d-a1228f82fa34",
+                "logType": "ContainerInstanceLogs"
+            }
+        }
+    }
+}
+```
+### Live Endpoint Verification
+
+![Public Domain](./6.png)
+Health Check
+![Health Check](./7.png)
+Agent Response
+![Agent Response](./8.png)
+
+**Environment Variables (Secrets Management):**
+- AZURE_LLM_ENDPOINT → Optional (graceful degradation)
+- AZURE_LLM_KEY → Optional (paid credentials excluded)
+- PORT → 8000 (uvicorn binds dynamically)
+
+
+**Cost (Free Tier):**
+ACI Billing: $0.000012/second per vCPU + $0.00000144/GB-second memory
+1 vCPU + 1.5GB → ~$0.49/hour → $11.76/month (always-on)
+Free Trial $200 credit → 17+ months coverage
+
+
+**Monitoring (Manual):**
+- /healthz endpoint → Liveness/readiness probe ready
+- ACI Logs: Azure Portal → Container Instances → Logs tab
+- Container status: Running/Succeeded/Failed visible instantly
+
+**Scaling Note:** ACI single-container limits horizontal scaling. Multi-container group or AKS required for production traffic.
+
+---
+
 ## Limitations & Future Improvements
 
 This project intentionally prioritizes **clarity, control, and production-aligned fundamentals** over full-scale distributed complexity. The following limitations and future improvements are acknowledged explicitly.
